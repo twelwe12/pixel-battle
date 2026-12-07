@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Pixel Battle</title>
+  <meta name="description" content="A shared canvas where people and bots fight over pixels.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'%3E%3Crect width='2' height='2' fill='%23FF4500'/%3E%3Crect x='2' y='2' width='2' height='2' fill='%232450A4'/%3E%3Crect x='2' width='2' height='2' fill='%23FFD635'/%3E%3Crect y='2' width='2' height='2' fill='%237EED56'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="stage" aria-label="Canvas">
+    <canvas id="screen"></canvas>
+    <div id="cursor" hidden></div>
+  </main>
+
+  <header class="bar top">
+    <h1 class="logo"><span>pixel</span><span>battle</span></h1>
+    <p class="online" aria-live="polite"><i class="dot"></i><b id="online">0</b>&nbsp;online</p>
+    <button id="botsBtn" class="ghost" type="button" aria-haspopup="dialog">For bots</button>
+  </header>
+
+  <p id="status" class="status" hidden></p>
+
+  <p id="coords" class="coords" aria-live="off">0, 0</p>
+
+  <footer class="dock">
+    <div id="palette" class="palette" role="radiogroup" aria-label="Palette"></div>
+    <div class="energy" title="Pixels you can place right now">
+      <div id="cells" class="cells" aria-hidden="true"></div>
+      <p id="energyText" class="energy-text">10 / 10</p>
+    </div>
+  </footer>
+
+  <dialog id="botsDialog" aria-labelledby="botsTitle">
+    <form method="dialog" class="dlg">
+      <h2 id="botsTitle">Write your own bot</h2>
+      <p>There is no bot protection here, on purpose. This page uses the same API as the bots, so anything the page can do, your script can do too.</p>
+      <table class="api">
+        <tr><td><code>GET /api/info</code></td><td>canvas size, palette and limits</td></tr>
+        <tr><td><code>GET /api/canvas</code></td><td>the whole canvas: one byte per pixel, the color index</td></tr>
+        <tr><td><code>GET /api/canvas.png</code></td><td>the canvas as an image</td></tr>
+        <tr><td><code>GET /api/pixel?x=&amp;y=</code></td><td>color of one pixel</td></tr>
+        <tr><td><code>POST /api/pixel</code></td><td>place a pixel: <code>{"x":10,"y":20,"color":2}</code></td></tr>
+        <tr><td><code>GET /api/me</code></td><td>how many pixels you can place right now</td></tr>
+        <tr><td><code>GET /api/stream</code></td><td>live changes (Server-Sent Events)</td></tr>
+      </table>
+      <p>Each IP address holds up to <b id="dlgBurst">10</b> pixels, refilled at <b id="dlgRate">one every 2 seconds</b>. Everyone on the same IP shares that supply, so a bot running on your computer spends the same pixels as your browser. When you run out, the server answers <code>429</code> with how many milliseconds to wait. Painting a pixel with the color it already has is refused with <code>409</code> and costs nothing.</p>
+      <pre><code id="curlExample">curl -X POST <span class="origin"></span>/api/pixel \
+  -H "Content-Type: application/json" \
+  -d '{"x":10,"y":20,"color":2}'</code></pre>
+      <button class="solid" value="close">Got it</button>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

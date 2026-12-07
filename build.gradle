@@ -1,0 +1,21 @@
+plugins {
+    id 'application'
+}
+
+// Жодних залежностей — тільки JDK 21.
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+application {
+    mainClass = 'ua.pixelbattle.Main'
+}
+
+jar {
+    archiveFileName = 'pixel-battle.jar'
+    manifest {
+        attributes 'Main-Class': 'ua.pixelbattle.Main'
+    }
+}
