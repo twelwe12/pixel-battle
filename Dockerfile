@@ -1,4 +1,4 @@
-# Збірка без Gradle: проєкт не має залежностей, тож вистачає javac і jar.
+# Built without Gradle: the project has no dependencies, so javac and jar are enough.
 FROM eclipse-temurin:21-jdk AS build
 WORKDIR /app
 COPY src ./src

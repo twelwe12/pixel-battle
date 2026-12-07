@@ -25,6 +25,7 @@ public final class Canvas {
     private final int width;
     private final int height;
     private final byte[] pixels;
+    private final Owners owners;
     private final Object lock = new Object();
 
     /** Changes not yet sent to clients, packed as (index << 8) | color. */
@@ -45,7 +46,12 @@ public final class Canvas {
         this.width = width;
         this.height = height;
         this.pixels = new byte[width * height];
+        this.owners = new Owners(width * height);
         Arrays.fill(pixels, (byte) Palette.DEFAULT_COLOR);
+    }
+
+    public Owners owners() {
+        return owners;
     }
 
     public int width() {
@@ -68,10 +74,12 @@ public final class Canvas {
         return pixels[y * width + x] & 0xFF;
     }
 
-    public void set(int x, int y, int color) {
+    /** Paints a pixel. ownerId is the bot's id from {@link Owners#idFor}, or 0 for nobody. */
+    public void set(int x, int y, int color, int ownerId) {
         int index = y * width + x;
         synchronized (lock) {
             pixels[index] = (byte) color;
+            owners.assign(index, ownerId);
             if (pendingCount == pending.length) {
                 pending = Arrays.copyOf(pending, pending.length * 2);
             }
@@ -186,10 +194,13 @@ public final class Canvas {
             }
         }
         System.out.println("Loaded canvas from " + file);
+        // Owners are saved next to the canvas and only make sense together with it
+        owners.load(file.toAbsolutePath().getParent());
     }
 
-    /** Saves the canvas atomically: writes a temp file, then renames it. */
+    /** Saves the canvas (and who owns each pixel) atomically: writes a temp file, then renames it. */
     public void saveIfDirty(Path file) throws IOException {
+        owners.saveIfDirty(file.toAbsolutePath().getParent());
         if (!dirty) {
             return;
         }

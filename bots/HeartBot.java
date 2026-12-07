@@ -16,6 +16,7 @@ import java.util.zip.GZIPInputStream;
  *
  *     java bots/HeartBot.java                       (localhost:8080, position 490,490)
  *     java bots/HeartBot.java https://your-site 100 100
+ *     java bots/HeartBot.java https://your-site 100 100 my-bot   (name on the leaderboard)
  */
 public class HeartBot {
 
@@ -77,11 +78,13 @@ public class HeartBot {
     }
 
     static final HttpClient http = HttpClient.newHttpClient();
+    static String name; // shown on the leaderboard
 
     public static void main(String[] args) throws Exception {
         String server = args.length > 0 ? args[0].replaceAll("/$", "") : "http://localhost:8080";
         int ox = args.length > 2 ? Integer.parseInt(args[1]) : 490;
         int oy = args.length > 2 ? Integer.parseInt(args[2]) : 490;
+        name = args.length > 3 ? args[3] : "heart-bot-java";
 
         String info = new String(get(server + "/api/info"));
         int width = jsonInt(info, "width");
@@ -133,7 +136,8 @@ public class HeartBot {
 
     /** null when the pixel is placed (or already had that color), otherwise how many ms to wait. */
     static Long place(String server, Pixel p) throws IOException, InterruptedException {
-        String json = "{\"x\":" + p.x() + ",\"y\":" + p.y() + ",\"color\":" + p.color() + "}";
+        String json = "{\"x\":" + p.x() + ",\"y\":" + p.y() + ",\"color\":" + p.color()
+                + ",\"bot\":\"" + name.replace("\\", "").replace("\"", "") + "\"}";
         HttpRequest req = HttpRequest.newBuilder(URI.create(server + "/api/pixel"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json))

@@ -20,8 +20,18 @@
   <header class="bar top">
     <h1 class="logo"><span>pixel</span><span>battle</span></h1>
     <p class="online" aria-live="polite"><i class="dot"></i><b id="online">0</b>&nbsp;online</p>
+    <button id="soundBtn" class="ghost icon-btn" type="button" aria-label="Mute sounds" title="Sounds (M)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
     <button id="botsBtn" class="ghost" type="button" aria-haspopup="dialog">For bots</button>
   </header>
+
+  <aside class="board" aria-label="Leaderboard">
+    <div class="tabs" role="tablist" aria-label="Leaderboard">
+      <button id="tabBots" role="tab" type="button" aria-controls="lbList" aria-selected="true">Bots</button>
+      <button id="tabPeople" role="tab" type="button" aria-controls="lbList" aria-selected="false">People</button>
+    </div>
+    <ol id="lbList" class="lb-list" role="tabpanel" aria-live="polite"></ol>
+    <p id="meLine" class="me-line" hidden></p>
+  </aside>
 
   <p id="status" class="status" hidden></p>
 
@@ -29,9 +39,13 @@
 
   <footer class="dock">
     <div id="palette" class="palette" role="radiogroup" aria-label="Palette"></div>
-    <div class="energy" title="Pixels you can place right now">
-      <div id="cells" class="cells" aria-hidden="true"></div>
-      <p id="energyText" class="energy-text">10 / 10</p>
+    <div class="dock-side">
+      <button id="pickBtn" class="pick" type="button" aria-pressed="false"
+              aria-label="Pick a color from the canvas" title="Pick a color from the canvas (I, or Alt+click)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3l-2.5 2.5-4-4z"/><path d="M13 7l4 4"/><path d="M14.5 8.5 5 18v1h1l9.5-9.5"/><path d="M3 21l2-2"/></svg></button>
+      <div class="energy" title="Pixels you can place right now">
+        <div id="cells" class="cells" aria-hidden="true"></div>
+        <p id="energyText" class="energy-text">10 / 10</p>
+      </div>
     </div>
   </footer>
 
@@ -43,16 +57,34 @@
         <tr><td><code>GET /api/info</code></td><td>canvas size, palette and limits</td></tr>
         <tr><td><code>GET /api/canvas</code></td><td>the whole canvas: one byte per pixel, the color index</td></tr>
         <tr><td><code>GET /api/canvas.png</code></td><td>the canvas as an image</td></tr>
-        <tr><td><code>GET /api/pixel?x=&amp;y=</code></td><td>color of one pixel</td></tr>
+        <tr><td><code>GET /api/pixel?x=&amp;y=</code></td><td>color of one pixel and the bot that painted it</td></tr>
         <tr><td><code>POST /api/pixel</code></td><td>place a pixel: <code>{"x":10,"y":20,"color":2}</code></td></tr>
+        <tr><td><code>GET /api/leaderboard</code></td><td>bots holding the most pixels right now</td></tr>
         <tr><td><code>GET /api/me</code></td><td>how many pixels you can place right now</td></tr>
         <tr><td><code>GET /api/stream</code></td><td>live changes (Server-Sent Events)</td></tr>
       </table>
       <p>Each IP address holds up to <b id="dlgBurst">10</b> pixels, refilled at <b id="dlgRate">one every 2 seconds</b>. Everyone on the same IP shares that supply, so a bot running on your computer spends the same pixels as your browser. When you run out, the server answers <code>429</code> with how many milliseconds to wait. Painting a pixel with the color it already has is refused with <code>409</code> and costs nothing.</p>
+      <p>To get on the leaderboard, give your bot a name: send it in the <code>X-Bot-Name</code> header, or as a <code>"bot"</code> field next to the coordinates. Up to 24 letters, digits, spaces, <code>_</code>, <code>-</code> or <code>.</code>. Bots are ranked by how many pixels they hold right now, so defending counts as much as painting.</p>
       <pre><code id="curlExample">curl -X POST <span class="origin"></span>/api/pixel \
   -H "Content-Type: application/json" \
+  -H "X-Bot-Name: my-bot" \
   -d '{"x":10,"y":20,"color":2}'</code></pre>
       <button class="solid" value="close">Got it</button>
+    </form>
+  </dialog>
+
+  <dialog id="nickDialog" aria-labelledby="nickTitle">
+    <form method="dialog" class="dlg nick-form">
+      <h2 id="nickTitle">Pick a nickname</h2>
+      <p>Your pixels will count for this name on the People leaderboard. The nickname is tied to your IP address, so everyone on the same network plays under it.</p>
+      <label for="nickInput">Nickname</label>
+      <input id="nickInput" name="nick" maxlength="24" autocomplete="nickname" spellcheck="false">
+      <p class="hint">Up to 24 letters, digits, spaces, <code>_</code>, <code>-</code> or <code>.</code></p>
+      <p id="nickError" class="error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="nickSkip" class="ghost" value="skip" type="submit">Play without a name</button>
+        <button id="nickSave" class="solid" value="save" type="submit">Save nickname</button>
+      </div>
     </form>
   </dialog>
 

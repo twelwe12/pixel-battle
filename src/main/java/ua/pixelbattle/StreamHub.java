@@ -7,7 +7,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,6 +23,10 @@ import java.util.concurrent.TimeUnit;
  * Each client gets its own thread and queue. A client that reads too
  * slowly and overflows its queue is disconnected; it reconnects and reloads
  * the canvas.
+ *
+ * Every open stream holds a thread and some memory for as long as it lasts, so
+ * their number is capped, in total and per IP address. Without the caps anyone
+ * could open thousands of streams and run a small server out of memory.
  */
 public final class StreamHub {
 
@@ -30,6 +36,15 @@ public final class StreamHub {
     }
 
     private final Set<Client> clients = ConcurrentHashMap.newKeySet();
+    private final Map<String, Integer> perIp = new HashMap<>(); // guarded by itself
+    private final int maxTotal;
+    private final int maxPerIp;
+    private int total; // guarded by perIp
+
+    public StreamHub(int maxTotal, int maxPerIp) {
+        this.maxTotal = maxTotal;
+        this.maxPerIp = maxPerIp;
+    }
 
     public int online() {
         return clients.size();
@@ -45,7 +60,49 @@ public final class StreamHub {
     }
 
     /** Serves one SSE connection. Returns when the client disconnects. */
-    public void serve(HttpExchange ex) throws IOException {
+    public void serve(HttpExchange ex, String ip) throws IOException {
+        String refused = reserve(ip);
+        if (refused != null) {
+            ex.getResponseHeaders().set("Retry-After", "30");
+            if (refused.equals("ip")) {
+                Http.error(ex, 429, "too_many_streams",
+                        "At most " + maxPerIp + " live streams per IP address");
+            } else {
+                Http.error(ex, 503, "server_full", "Too many viewers right now, try again later");
+            }
+            return;
+        }
+        try {
+            stream(ex);
+        } finally {
+            release(ip);
+        }
+    }
+
+    /** Takes a slot for one stream; returns null, or why there is none ("ip" or "total"). */
+    private String reserve(String ip) {
+        synchronized (perIp) {
+            if (total >= maxTotal) {
+                return "total";
+            }
+            int mine = perIp.getOrDefault(ip, 0);
+            if (mine >= maxPerIp) {
+                return "ip";
+            }
+            perIp.put(ip, mine + 1);
+            total++;
+            return null;
+        }
+    }
+
+    private void release(String ip) {
+        synchronized (perIp) {
+            total--;
+            perIp.computeIfPresent(ip, (k, n) -> n > 1 ? n - 1 : null);
+        }
+    }
+
+    private void stream(HttpExchange ex) throws IOException {
         Headers h = ex.getResponseHeaders();
         h.set("Content-Type", "text/event-stream; charset=utf-8");
         h.set("Cache-Control", "no-cache, no-transform");

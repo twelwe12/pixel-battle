@@ -9,6 +9,7 @@ Plain Python 3, no libraries. The --image mode needs Pillow (pip install pillow)
 import argparse
 import gzip
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -29,9 +30,10 @@ def http_get(url):
         return data
 
 
-def place(server, x, y, color):
+def place(server, x, y, color, name):
     """Places a pixel. Returns None when done, or how many ms to wait before retrying."""
-    body = json.dumps({"x": x, "y": y, "color": color}).encode()
+    # "bot" puts the pixel on the leaderboard under this name
+    body = json.dumps({"x": x, "y": y, "color": color, "bot": name}, ensure_ascii=False).encode()
     req = urllib.request.Request(server + "/api/pixel", data=body, method="POST",
                                  headers={"Content-Type": "application/json"})
     try:
@@ -67,14 +69,23 @@ def target_from_image(path, ox, oy, palette):
     return out
 
 
+def check_name(name):
+    """Same rule as the server: 1..24 letters, digits, spaces, '_', '-' or '.'."""
+    if not re.fullmatch(r"[\w .-]{1,24}", name.strip()) or not name.strip():
+        raise SystemExit("--name must be 1..24 letters, digits, spaces, '_', '-' or '.'")
+    return name.strip()
+
+
 def main():
     ap = argparse.ArgumentParser(description="Pixel battle bot")
     ap.add_argument("--server", default="http://localhost:8080")
+    ap.add_argument("--name", default="heart-bot", help="name on the leaderboard")
     ap.add_argument("--x", type=int, default=490)
     ap.add_argument("--y", type=int, default=490)
     ap.add_argument("--image", help="PNG to draw (needs Pillow)")
     args = ap.parse_args()
     server = args.server.rstrip("/")
+    name = check_name(args.name)
 
     info = json.loads(http_get(server + "/api/info"))
     width, height = info["width"], info["height"]
@@ -97,7 +108,7 @@ def main():
             guarding = False
             print(f"Fixing {len(todo)} pixels")
             for x, y, c in todo:
-                while (wait := place(server, x, y, c)) is not None:
+                while (wait := place(server, x, y, c, name)) is not None:
                     time.sleep(wait / 1000 + 0.02)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             print("Server unreachable:", e)

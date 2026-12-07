@@ -7,6 +7,7 @@ import java.nio.file.Path;
  * to change on a host without rebuilding.
  */
 public record Config(
+        String bind,
         int port,
         int width,
         int height,
@@ -14,8 +15,11 @@ public record Config(
         double ratePerSecond,
         Path dataDir,
         boolean trustProxy,
+        String clientIpHeader,
         int broadcastMs,
-        int snapshotSeconds) {
+        int snapshotSeconds,
+        int maxStreams,
+        int maxStreamsPerIp) {
 
     public static Config fromEnv() {
         int width = intEnv("CANVAS_WIDTH", 1000);
@@ -24,6 +28,7 @@ public record Config(
             throw new IllegalArgumentException("CANVAS_WIDTH/CANVAS_HEIGHT must be between 16 and 2048");
         }
         return new Config(
+                env("BIND", "0.0.0.0"),
                 intEnv("PORT", 8080),
                 width,
                 height,
@@ -31,8 +36,11 @@ public record Config(
                 Math.max(0.01, doubleEnv("RATE_PER_SECOND", 0.5)),
                 Path.of(env("DATA_DIR", "data")),
                 Boolean.parseBoolean(env("TRUST_PROXY", "false")),
+                env("CLIENT_IP_HEADER", "X-Forwarded-For"),
                 Math.max(16, intEnv("BROADCAST_MS", 100)),
-                Math.max(5, intEnv("SNAPSHOT_SECONDS", 30)));
+                Math.max(5, intEnv("SNAPSHOT_SECONDS", 30)),
+                Math.max(1, intEnv("MAX_STREAMS", 500)),
+                Math.max(1, intEnv("MAX_STREAMS_PER_IP", 20)));
     }
 
     private static String env(String name, String def) {

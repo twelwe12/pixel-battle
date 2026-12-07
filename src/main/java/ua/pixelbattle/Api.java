@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /**
@@ -12,9 +13,12 @@ import java.util.Map;
  * GET  /api/info        canvas size, palette, limits
  * GET  /api/canvas      the whole canvas: width*height bytes, each byte is a color index
  * GET  /api/canvas.png  the canvas as an image
- * GET  /api/pixel?x&y   color of one pixel
- * POST /api/pixel       place a pixel: {"x":1,"y":2,"color":3} (409 if it already has that color)
- * GET  /api/me          how many tokens your IP address has left
+ * GET  /api/pixel?x&y   color of one pixel and the bot or player that painted it
+ * POST /api/pixel       place a pixel: {"x":1,"y":2,"color":3} (409 if it already has that color).
+ *                       Send the header X-Bot-Name: my-bot to appear on the leaderboard.
+ * GET  /api/leaderboard bots and people holding the most pixels right now
+ * POST /api/nick        nickname for people on the site: {"nick":"Ostap","token":"<secret>"}
+ * GET  /api/me          how many tokens your IP address has left, and its nickname
  * GET  /api/stats       people online and total pixels placed
  * GET  /api/stream      live stream of changes (Server-Sent Events)
  */
@@ -24,13 +28,15 @@ final class Api implements HttpHandler {
     private final Canvas canvas;
     private final RateLimiter limiter;
     private final StreamHub hub;
+    private final Players players;
     private final String infoJson;
 
-    Api(Config cfg, Canvas canvas, RateLimiter limiter, StreamHub hub) {
+    Api(Config cfg, Canvas canvas, RateLimiter limiter, StreamHub hub, Players players) {
         this.cfg = cfg;
         this.canvas = canvas;
         this.limiter = limiter;
         this.hub = hub;
+        this.players = players;
         StringBuilder palette = new StringBuilder();
         for (int i = 0; i < Palette.SIZE; i++) {
             palette.append(i == 0 ? "" : ",").append('"').append(Palette.HEX[i]).append('"');
@@ -48,7 +54,7 @@ final class Api implements HttpHandler {
             String method = ex.getRequestMethod();
             if (method.equals("OPTIONS")) {
                 ex.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-                ex.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type");
+                ex.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, X-Bot-Name");
                 ex.getResponseHeaders().set("Access-Control-Max-Age", "86400");
                 ex.sendResponseHeaders(204, -1);
                 return;
@@ -71,10 +77,22 @@ final class Api implements HttpHandler {
                         Http.error(ex, 405, "method_not_allowed", "Use GET or POST");
                     }
                 }
+                case "/api/leaderboard" -> requireGet(ex, get, () -> {
+                    Integer limit = Http.intParam(Http.query(ex), "limit");
+                    int n = limit == null ? 10 : Math.max(1, Math.min(100, limit));
+                    Http.json(ex, 200, leaderboardJson(canvas.owners(), n));
+                });
+                case "/api/nick" -> {
+                    if (method.equals("POST")) {
+                        setNick(ex);
+                    } else {
+                        Http.error(ex, 405, "method_not_allowed", "Use POST");
+                    }
+                }
                 case "/api/me" -> requireGet(ex, get, () -> me(ex));
                 case "/api/stats" -> requireGet(ex, get, () -> Http.json(ex, 200,
                         "{\"online\":" + hub.online() + ",\"placed\":" + canvas.totalPlaced() + "}"));
-                case "/api/stream" -> requireGet(ex, get, () -> hub.serve(ex));
+                case "/api/stream" -> requireGet(ex, get, () -> hub.serve(ex, Http.clientIp(ex, cfg)));
                 default -> Http.error(ex, 404, "not_found", "Unknown endpoint, see GET /api/info");
             }
         } catch (Exception e) {
@@ -122,7 +140,12 @@ final class Api implements HttpHandler {
             Http.error(ex, 400, "bad_request", "Need x and y inside the canvas");
             return;
         }
-        Http.json(ex, 200, "{\"x\":" + x + ",\"y\":" + y + ",\"color\":" + canvas.get(x, y) + "}");
+        Owners.Owner owner = canvas.owners().ownerAt(y * canvas.width() + x);
+        String bot = owner != null && owner.kind() == Owners.Kind.BOT ? owner.name() : null;
+        String player = owner != null && owner.kind() == Owners.Kind.PERSON ? owner.name() : null;
+        Http.json(ex, 200, "{\"x\":" + x + ",\"y\":" + y + ",\"color\":" + canvas.get(x, y)
+                + ",\"bot\":" + (bot == null ? "null" : Http.jsonString(bot))
+                + ",\"player\":" + (player == null ? "null" : Http.jsonString(player)) + "}");
     }
 
     private void placePixel(HttpExchange ex) throws IOException {
@@ -144,25 +167,100 @@ final class Api implements HttpHandler {
             Http.error(ex, 400, "bad_color", "color must be 0.." + (Palette.SIZE - 1));
             return;
         }
+        // Optional bot name for the leaderboard: the X-Bot-Name header, or a "bot" field
+        String rawName = ex.getRequestHeaders().getFirst("X-Bot-Name");
+        if (rawName != null) {
+            // Header bytes arrive as Latin-1; clients that send UTF-8 (e.g. Cyrillic) need re-decoding
+            rawName = new String(rawName.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
+        }
+        if (rawName == null) {
+            rawName = params.get("bot");
+        }
+        String botName = Owners.cleanName(rawName);
+        if (rawName != null && !rawName.isBlank() && botName == null) {
+            Http.error(ex, 400, "bad_name", "A bot name is 1.." + Owners.MAX_NAME_LENGTH
+                    + " letters, digits, spaces, '_', '-' or '.'");
+            return;
+        }
         // Repainting a pixel with its own color changes nothing, so it is refused
         // and does not cost a token.
         if (canvas.get(x, y) == color) {
             Http.error(ex, 409, "same_color", "Pixel (" + x + ", " + y + ") already has color " + color);
             return;
         }
-        RateLimiter.Status s = limiter.tryAcquire(Http.clientIp(ex, cfg.trustProxy()));
+        String ip = Http.clientIp(ex, cfg);
+        RateLimiter.Status s = limiter.tryAcquire(ip);
         if (!s.allowed()) {
             ex.getResponseHeaders().set("Retry-After", String.valueOf((s.retryAfterMs() + 999) / 1000));
             Http.json(ex, 429, "{\"error\":\"rate_limited\",\"retryAfterMs\":" + s.retryAfterMs() + "}");
             return;
         }
-        canvas.set(x, y, color);
+        // A named bot counts for itself; anything else counts for the nickname of this IP, if any
+        int ownerId = 0;
+        if (botName != null) {
+            ownerId = canvas.owners().idFor(Owners.Kind.BOT, botName);
+        } else {
+            String nick = players.nickFor(ip);
+            if (nick != null) {
+                ownerId = canvas.owners().idFor(Owners.Kind.PERSON, nick);
+            }
+        }
+        canvas.set(x, y, color, ownerId);
         Http.json(ex, 200, "{\"ok\":true,\"tokens\":" + s.tokens() + ",\"nextTokenMs\":" + s.retryAfterMs() + "}");
     }
 
+    /**
+     * {"bots":[{"rank":1,"name":"heart-bot","pixels":91,"placed":120},...],"active":3,
+     *  "people":[...],"activePeople":2}
+     */
+    static String leaderboardJson(Owners owners, int limit) {
+        StringBuilder sb = new StringBuilder("{\"bots\":");
+        appendTop(sb, owners, Owners.Kind.BOT, limit);
+        sb.append(",\"active\":").append(owners.active(Owners.Kind.BOT)).append(",\"people\":");
+        appendTop(sb, owners, Owners.Kind.PERSON, limit);
+        return sb.append(",\"activePeople\":").append(owners.active(Owners.Kind.PERSON)).append('}').toString();
+    }
+
+    private static void appendTop(StringBuilder sb, Owners owners, Owners.Kind kind, int limit) {
+        sb.append('[');
+        int rank = 0;
+        for (Owners.Entry e : owners.top(kind, limit)) {
+            sb.append(rank == 0 ? "" : ",")
+                    .append("{\"rank\":").append(++rank)
+                    .append(",\"name\":").append(Http.jsonString(e.name()))
+                    .append(",\"pixels\":").append(e.pixels())
+                    .append(",\"placed\":").append(e.placed()).append('}');
+        }
+        sb.append(']');
+    }
+
+    private void setNick(HttpExchange ex) throws IOException {
+        Map<String, String> params = Http.body(ex);
+        String ip = Http.clientIp(ex, cfg);
+        String nick = params.get("nick");
+        // Claiming a new nickname costs one pixel from the supply, so nobody can grab thousands
+        if (players.isFree(nick) && Owners.cleanName(nick) != null) {
+            RateLimiter.Status s = limiter.tryAcquire(ip);
+            if (!s.allowed()) {
+                Http.json(ex, 429, "{\"error\":\"rate_limited\",\"retryAfterMs\":" + s.retryAfterMs() + "}");
+                return;
+            }
+        }
+        switch (players.setNick(ip, nick, params.get("token"))) {
+            case CLAIMED, MOVED -> Http.json(ex, 200, "{\"nick\":" + Http.jsonString(players.nickFor(ip)) + "}");
+            case TAKEN -> Http.error(ex, 409, "nick_taken", "This nickname belongs to someone else");
+            case BAD_NAME -> Http.error(ex, 400, "bad_name", "A nickname is 1.." + Owners.MAX_NAME_LENGTH
+                    + " letters, digits, spaces, '_', '-' or '.'");
+            case BAD_TOKEN -> Http.error(ex, 400, "bad_token", "Send a random token of 16..128 characters");
+        }
+    }
+
     private void me(HttpExchange ex) throws IOException {
-        RateLimiter.Status s = limiter.peek(Http.clientIp(ex, cfg.trustProxy()));
+        String ip = Http.clientIp(ex, cfg);
+        RateLimiter.Status s = limiter.peek(ip);
+        String nick = players.nickFor(ip);
         Http.json(ex, 200, "{\"tokens\":" + s.tokens() + ",\"burst\":" + limiter.burst()
-                + ",\"nextTokenMs\":" + s.retryAfterMs() + "}");
+                + ",\"nextTokenMs\":" + s.retryAfterMs()
+                + ",\"nick\":" + (nick == null ? "null" : Http.jsonString(nick)) + "}");
     }
 }

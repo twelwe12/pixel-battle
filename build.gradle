@@ -2,7 +2,7 @@ plugins {
     id 'application'
 }
 
-// Жодних залежностей — тільки JDK 21.
+// No dependencies, just JDK 21.
 
 tasks.withType(JavaCompile).configureEach {
     options.release = 21

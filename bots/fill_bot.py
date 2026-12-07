@@ -15,6 +15,7 @@ With the default limit (one pixel every 2 seconds per IP address), a full
 import argparse
 import gzip
 import json
+import re
 import random
 import time
 from array import array
@@ -34,9 +35,10 @@ def http_get(url):
         return data
 
 
-def place(server, x, y, color):
+def place(server, x, y, color, name):
     """Places a pixel. Returns None when done, or how many ms to wait before retrying."""
-    body = json.dumps({"x": x, "y": y, "color": color}).encode()
+    # "bot" puts the pixel on the leaderboard under this name
+    body = json.dumps({"x": x, "y": y, "color": color, "bot": name}, ensure_ascii=False).encode()
     req = urllib.request.Request(server + "/api/pixel", data=body, method="POST",
                                  headers={"Content-Type": "application/json"})
     try:
@@ -71,9 +73,17 @@ def make_order(x0, y0, x1, y1, how):
                 yield x, y
 
 
+def check_name(name):
+    """Same rule as the server: 1..24 letters, digits, spaces, '_', '-' or '.'."""
+    if not re.fullmatch(r"[\w .-]{1,24}", name.strip()) or not name.strip():
+        raise SystemExit("--name must be 1..24 letters, digits, spaces, '_', '-' or '.'")
+    return name.strip()
+
+
 def main():
     ap = argparse.ArgumentParser(description="Fills the canvas with one color")
     ap.add_argument("--server", default="http://localhost:8080")
+    ap.add_argument("--name", default="fill-bot", help="name on the leaderboard")
     ap.add_argument("--color", type=int, default=27, help="palette index, 27 is black")
     ap.add_argument("--x0", type=int, default=0)
     ap.add_argument("--y0", type=int, default=0)
@@ -82,6 +92,7 @@ def main():
     ap.add_argument("--order", choices=["spiral", "rows", "random"], default="spiral")
     args = ap.parse_args()
     server = args.server.rstrip("/")
+    name = check_name(args.name)
 
     info = json.loads(http_get(server + "/api/info"))
     width, height = info["width"], info["height"]
@@ -117,7 +128,7 @@ def main():
             print(f"{total - left}/{total} filled ({100 * (total - left) / total:.1f}%), {left} to go")
             for i in islice((i for i in order if canvas[i] != color), REFETCH_EVERY):
                 x, y = i % width, i // width
-                while (wait := place(server, x, y, color)) is not None:
+                while (wait := place(server, x, y, color, name)) is not None:
                     time.sleep(wait / 1000 + 0.02)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             print("Server unreachable:", e)
