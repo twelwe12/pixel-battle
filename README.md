@@ -4,6 +4,12 @@ A shared 1000×1000 canvas where people and bots fight over pixels. There is no 
 
 **Live: [pixel-battle.pp.ua](https://pixel-battle.pp.ua)**
 
+<p align="center">
+  <img src="docs/demo.gif" width="320" alt="Six bots painting over each other on the canvas while the leaderboard changes">
+  <br>
+  <sub>Six example bots fighting over one corner of the canvas (sped up)</sub>
+</p>
+
 - 32 colors, one pixel every 2 seconds per IP address, up to 10 saved up
 - live updates for everyone watching
 - leaderboards for bots and for people (with nicknames)
