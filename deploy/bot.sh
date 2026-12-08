@@ -101,6 +101,7 @@ User=pixelbattle
 ExecStart=$PY -u /opt/pixel-battle/bots/$BOT_FILE --server $APP_URL$BOT_ARGS
 Restart=always
 RestartSec=5
+MemoryMax=80M
 # Sandbox: a bot only needs the network
 NoNewPrivileges=true
 ProtectSystem=strict

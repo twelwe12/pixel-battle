@@ -62,6 +62,11 @@ public final class Canvas {
         return height;
     }
 
+    /** Grows by one with every change; equal versions mean an equal canvas. */
+    public long version() {
+        return version;
+    }
+
     public long totalPlaced() {
         return totalPlaced;
     }

@@ -71,6 +71,7 @@
 
   let dirty = null;
   let drawQueued = false;
+  let timelapseOn = false; // while the timelapse plays, live changes are kept but not drawn
 
   function setPixel(x, y, color) {
     const i = y * W + x;
@@ -94,6 +95,7 @@
   function flushDraw() {
     drawQueued = false;
     if (!dirty) return;
+    if (timelapseOn) { dirty = null; return; }
     const d = dirty;
     dirty = null;
     ctx.putImageData(image, 0, 0, d.x0, d.y0, d.x1 - d.x0 + 1, d.y1 - d.y0 + 1);
@@ -157,8 +159,10 @@
       rgba[i] = colors32[c];
     }
     dirty = null;
-    ctx.putImageData(image, 0, 0);
-    render();
+    if (!timelapseOn) {
+      ctx.putImageData(image, 0, 0);
+      render();
+    }
   }
 
   // ---------- Live updates ----------
@@ -292,7 +296,7 @@
   let hover = null;
 
   function drawCursor() {
-    if (!hover || !inBounds(hover) || view.s < 2) {
+    if (!hover || !inBounds(hover) || view.s < 2 || timelapseOn) {
       cursorEl.hidden = true;
       return;
     }
@@ -425,6 +429,7 @@
   }, { passive: false });
 
   function onTap(clientX, clientY, altKey = false) {
+    if (timelapseOn) return; // the history is only for watching
     const p = toPixel(clientX, clientY);
     if (!inBounds(p)) return;
     showCoords(p, true); // phones have no hover, so show the tapped pixel
@@ -466,7 +471,20 @@
       sound.toggle();
       return;
     }
-    if ((k === "i" || k === "I") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if ((k === "t" || k === "T") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      timelapse.toggle();
+      return;
+    }
+    if (timelapseOn && k === " ") {
+      e.preventDefault();
+      timelapse.togglePlay();
+      return;
+    }
+    if (timelapseOn && k === "Escape") {
+      timelapse.close();
+      return;
+    }
+    if ((k === "i" || k === "I") && !e.metaKey && !e.ctrlKey && !e.altKey && !timelapseOn) {
       setPicking(!picking);
       return;
     }
@@ -969,6 +987,156 @@
       }
     } catch (_) { /* the leaderboard still works without it */ }
   }
+
+  // ---------- Timelapse ----------
+  // Plays back the canvas history that the server saves every few minutes, ending
+  // with the canvas as it is now. Live changes keep arriving meanwhile and are on
+  // screen again as soon as you go back to live.
+
+  const timelapse = (() => {
+    const btn = $("timelapseBtn");
+    const player = $("player");
+    const slider = $("tlSlider");
+    const playBtn = $("tlPlay");
+    const speedBtn = $("tlSpeed");
+    const timeEl = $("tlTime");
+    const NOW = -1;                 // the last stop: the live canvas
+    const SPEEDS = [1, 2, 4, 8];    // frames skipped per step
+    const STEP_MS = 1000 / 12;      // up to 12 steps a second
+    const frameImage = ctx.createImageData(W, H);
+    const frameRgba = new Uint32Array(frameImage.data.buffer);
+    const cache = new Map();        // time -> Promise of the frame's bytes
+    const ICON_PLAY = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>';
+    const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor"/></svg>';
+    const dateFormat = new Intl.DateTimeFormat([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    let frames = [NOW];
+    let index = 0;
+    let speed = 0;
+    let playing = false;
+    let run = 0;   // bumps on every start/stop, so only one playback loop runs
+    let shown = 0; // bumps on every frame request, so a slow download can't overwrite a newer one
+
+    playBtn.innerHTML = ICON_PLAY;
+
+    function load(time) {
+      if (!cache.has(time)) {
+        const p = fetch(`/api/timelapse/${time}`)
+          .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); })
+          .then((b) => new Uint8Array(b));
+        p.catch(() => cache.delete(time));
+        cache.set(time, p);
+        if (cache.size > 24) cache.delete(cache.keys().next().value); // about 1 MB each
+      }
+      return cache.get(time);
+    }
+
+    function label(i) {
+      const t = frames[i];
+      return t === NOW ? "<b>Now</b>" : `<b>${dateFormat.format(new Date(t * 1000))}</b>`;
+    }
+
+    // Draws frame i. Resolves once it is on screen (or was overtaken by a newer request).
+    async function show(i) {
+      index = Math.max(0, Math.min(frames.length - 1, i));
+      slider.value = String(index);
+      timeEl.innerHTML = label(index);
+      const token = ++shown;
+      const t = frames[index];
+      if (t === NOW) {
+        ctx.putImageData(image, 0, 0);
+      } else {
+        const bytes = await load(t);
+        if (token !== shown || !timelapseOn) return;
+        const n = Math.min(bytes.length, W * H);
+        for (let k = 0; k < n; k++) frameRgba[k] = colors32[bytes[k] < colors32.length ? bytes[k] : 0];
+        ctx.putImageData(frameImage, 0, 0);
+      }
+      render();
+      const step = SPEEDS[speed];
+      for (let k = 1; k <= 4; k++) { // fetch the next few while this one is watched
+        const next = frames[index + k * step];
+        if (next !== undefined && next !== NOW) load(next).catch(() => {});
+      }
+    }
+
+    function setPlaying(on) {
+      playing = on;
+      run++;
+      playBtn.innerHTML = on ? ICON_PAUSE : ICON_PLAY;
+      playBtn.setAttribute("aria-label", on ? "Pause" : "Play");
+      if (on) loop(run);
+    }
+
+    async function loop(id) {
+      if (index >= frames.length - 1) await show(0).catch(() => {}); // play again from the start
+      while (playing && id === run && timelapseOn) {
+        const started = performance.now();
+        const next = Math.min(index + SPEEDS[speed], frames.length - 1);
+        try {
+          await show(next);
+        } catch (_) {
+          index = next; // a frame that could not load (thinned out meanwhile): skip it
+        }
+        if (id !== run) return;
+        if (index >= frames.length - 1) { setPlaying(false); return; }
+        const wait = STEP_MS - (performance.now() - started);
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      }
+    }
+
+    async function open() {
+      if (picking) setPicking(false);
+      timelapseOn = true;
+      document.body.classList.add("timelapse");
+      btn.setAttribute("aria-pressed", "true");
+      player.hidden = false;
+      timeEl.textContent = "Loading the history…";
+      let list = [];
+      try {
+        list = (await (await fetch("/api/timelapse", { cache: "no-store" })).json()).frames || [];
+      } catch (_) { /* shown below as an empty history */ }
+      if (!timelapseOn) return;
+      frames = list.concat(NOW);
+      slider.max = String(frames.length - 1);
+      if (frames.length < 2) {
+        slider.disabled = playBtn.disabled = true;
+        timeEl.textContent = "No history yet. The canvas is saved every few minutes.";
+        return;
+      }
+      slider.disabled = playBtn.disabled = false;
+      await show(0).catch(() => {});
+      setPlaying(true);
+    }
+
+    function close() {
+      setPlaying(false);
+      timelapseOn = false;
+      shown++;
+      document.body.classList.remove("timelapse");
+      btn.setAttribute("aria-pressed", "false");
+      player.hidden = true;
+      ctx.putImageData(image, 0, 0); // everything that changed meanwhile
+      render();
+    }
+
+    btn.addEventListener("click", () => (timelapseOn ? close() : open()));
+    $("tlClose").addEventListener("click", close);
+    playBtn.addEventListener("click", () => setPlaying(!playing));
+    slider.addEventListener("input", () => {
+      setPlaying(false);
+      show(Number(slider.value)).catch(() => {});
+    });
+    speedBtn.addEventListener("click", () => {
+      speed = (speed + 1) % SPEEDS.length;
+      speedBtn.textContent = `${SPEEDS[speed]}×`;
+    });
+
+    return {
+      toggle: () => (timelapseOn ? close() : open()),
+      togglePlay: () => { if (!playBtn.disabled) setPlaying(!playing); },
+      close,
+    };
+  })();
 
   // ---------- Start ----------
 

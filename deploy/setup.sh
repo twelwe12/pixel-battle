@@ -107,41 +107,33 @@ open_port() {
 }
 open_port 80
 
-# Security updates for the operating system, installed automatically every night.
-# The first install of the updater takes a while on this small VM, so it runs in the
-# background and the deploy does not wait for it. It is set up to stay out of the
-# server's way: lowest CPU and disk priority, and limited memory.
-AUTOUPDATE=/usr/local/sbin/pixel-battle-autoupdate-setup
-sudo tee "$AUTOUPDATE" >/dev/null <<'AUTO'
-#!/usr/bin/env bash
-set -eu
-if command -v dnf >/dev/null 2>&1; then
-  rpm -q dnf-automatic >/dev/null 2>&1 || dnf -y -q install dnf-automatic
-  sed -i -e 's/^upgrade_type *=.*/upgrade_type = security/' \
-         -e 's/^apply_updates *=.*/apply_updates = yes/' /etc/dnf/automatic.conf
-  mkdir -p /etc/systemd/system/dnf-automatic.service.d /etc/systemd/system/dnf-automatic.timer.d
-  printf '[Service]\nNice=19\nIOSchedulingClass=idle\nMemoryHigh=400M\n' \
-    > /etc/systemd/system/dnf-automatic.service.d/gentle.conf
-  printf '[Timer]\nOnCalendar=\nOnCalendar=*-*-* 04:00\nRandomizedDelaySec=45m\n' \
-    > /etc/systemd/system/dnf-automatic.timer.d/night.conf
-  systemctl daemon-reload
-  systemctl enable --now dnf-automatic.timer
-elif command -v apt-get >/dev/null 2>&1; then
-  dpkg -s unattended-upgrades >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -q unattended-upgrades
-  printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' \
-    > /etc/apt/apt.conf.d/20auto-upgrades
+# An earlier version installed automatic OS updates in the background. dnf needs far
+# more memory than this VM has and froze it, so that is undone here.
+sudo systemctl stop pixel-battle-autoupdate-setup >/dev/null 2>&1 || true
+sudo systemctl reset-failed pixel-battle-autoupdate-setup >/dev/null 2>&1 || true
+sudo rm -f /usr/local/sbin/pixel-battle-autoupdate-setup
+if systemctl is-enabled --quiet dnf-automatic.timer 2>/dev/null; then
+  sudo systemctl disable --now dnf-automatic.timer >/dev/null 2>&1 || true
 fi
-echo "Automatic security updates are on."
-AUTO
-sudo chmod 755 "$AUTOUPDATE"
-if systemctl is-enabled --quiet dnf-automatic.timer 2>/dev/null || [ -f /etc/apt/apt.conf.d/20auto-upgrades ]; then
-  : # already on
-elif ! systemctl is-active --quiet pixel-battle-autoupdate-setup; then
-  sudo systemctl reset-failed pixel-battle-autoupdate-setup >/dev/null 2>&1 || true
-  sudo systemd-run --quiet --unit=pixel-battle-autoupdate-setup --nice=19 \
-    -p IOSchedulingClass=idle -p MemoryHigh=400M "$AUTOUPDATE"
-  echo "Turning on automatic security updates in the background."
-  echo "  Progress: sudo journalctl -u pixel-battle-autoupdate-setup -f"
+
+# Keep logs across reboots (capped at 50 MB), so after a freeze we can see what happened
+if [ ! -d /var/log/journal ]; then
+  sudo mkdir -p /var/log/journal /etc/systemd/journald.conf.d
+  printf '[Journal]\nStorage=persistent\nSystemMaxUse=50M\n' | sudo tee /etc/systemd/journald.conf.d/pixel-battle.conf >/dev/null
+  sudo systemd-tmpfiles --create --prefix /var/log/journal >/dev/null 2>&1 || true
+  sudo systemctl restart systemd-journald
+fi
+
+# On a machine this small, Oracle's monitoring agent alone takes a big share of the
+# memory. The site does not need it; the only loss is the CPU/memory charts in the
+# Oracle console. Turn it back on with: sudo systemctl enable --now oracle-cloud-agent
+if [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -lt 1000000 ]; then
+  for unit in oracle-cloud-agent oracle-cloud-agent-updater; do
+    if systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+      sudo systemctl disable --now "$unit" >/dev/null 2>&1 || true
+      echo "Turned off $unit to free memory."
+    fi
+  done
 fi
 
 sudo systemctl daemon-reload

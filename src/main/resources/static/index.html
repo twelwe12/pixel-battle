@@ -20,6 +20,7 @@
   <header class="bar top">
     <h1 class="logo"><span>pixel</span><span>battle</span></h1>
     <p class="online" aria-live="polite"><i class="dot"></i><b id="online">0</b>&nbsp;online</p>
+    <button id="timelapseBtn" class="ghost icon-btn" type="button" aria-pressed="false" aria-controls="player" aria-label="Timelapse" title="Timelapse (T)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4"/><path d="M3 4v4.5h4.5"/><path d="M12 7.5V12l3 2"/></svg></button>
     <button id="soundBtn" class="ghost icon-btn" type="button" aria-label="Mute sounds" title="Sounds (M)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
     <button id="botsBtn" class="ghost" type="button" aria-haspopup="dialog">For bots</button>
   </header>
@@ -49,6 +50,16 @@
     </div>
   </footer>
 
+  <footer id="player" class="player" aria-label="Timelapse" hidden>
+    <input id="tlSlider" class="tl-slider" type="range" min="0" max="0" value="0" aria-label="Moment in the canvas history">
+    <div class="tl-row">
+      <button id="tlPlay" class="pick tl-play" type="button" aria-label="Play" title="Play (Space)"></button>
+      <button id="tlSpeed" class="pick tl-speed" type="button" aria-label="Playback speed" title="Playback speed">1×</button>
+      <p id="tlTime" class="tl-time" aria-live="off"></p>
+      <button id="tlClose" class="solid tl-live" type="button" title="Back to live (Esc)">Back to live</button>
+    </div>
+  </footer>
+
   <dialog id="botsDialog" aria-labelledby="botsTitle">
     <form method="dialog" class="dlg">
       <h2 id="botsTitle">Write your own bot</h2>
@@ -62,6 +73,8 @@
         <tr><td><code>GET /api/leaderboard</code></td><td>bots holding the most pixels right now</td></tr>
         <tr><td><code>GET /api/me</code></td><td>how many pixels you can place right now</td></tr>
         <tr><td><code>GET /api/stream</code></td><td>live changes (Server-Sent Events)</td></tr>
+        <tr><td><code>GET /api/timelapse</code></td><td>times of the saved canvas history</td></tr>
+        <tr><td><code>GET /api/timelapse/&lt;time&gt;</code></td><td>the canvas as it was then, same format as <code>/api/canvas</code></td></tr>
       </table>
       <p>Each IP address holds up to <b id="dlgBurst">10</b> pixels, refilled at <b id="dlgRate">one every 2 seconds</b>. Everyone on the same IP shares that supply, so a bot running on your computer spends the same pixels as your browser. When you run out, the server answers <code>429</code> with how many milliseconds to wait. Painting a pixel with the color it already has is refused with <code>409</code> and costs nothing.</p>
       <p>To get on the leaderboard, give your bot a name: send it in the <code>X-Bot-Name</code> header, or as a <code>"bot"</code> field next to the coordinates. Up to 24 letters, digits, spaces, <code>_</code>, <code>-</code> or <code>.</code>. Bots are ranked by how many pixels they hold right now, so defending counts as much as painting.</p>

@@ -15,7 +15,13 @@ Environment=DATA_DIR=/var/lib/pixel-battle
 # Reached directly, not through a proxy, so client IP headers must not be trusted.
 Environment=TRUST_PROXY=false
 EnvironmentFile=-/etc/pixel-battle/env
-ExecStart=/usr/bin/java -Xmx256m -XX:+UseSerialGC -jar /opt/pixel-battle/pixel-battle.jar
+# Small on purpose: the smallest Always Free VM has only about 500 MB of memory for
+# everything. The canvas and leaderboards need ~5 MB, so 128 MB of heap is plenty.
+# C1-only compilation and capped metaspace/code cache keep the rest of the JVM small.
+ExecStart=/usr/bin/java -Xmx128m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:MaxMetaspaceSize=64m -XX:ReservedCodeCacheSize=32m -jar /opt/pixel-battle/pixel-battle.jar
+# Hard memory cap: if the server ever grows past it, only the server is restarted,
+# instead of the whole machine freezing while it swaps.
+MemoryMax=300M
 # Lets a non-root user listen on port 80.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 Restart=always

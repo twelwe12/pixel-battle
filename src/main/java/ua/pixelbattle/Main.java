@@ -30,6 +30,7 @@ public final class Main {
         StreamHub hub = new StreamHub(cfg.maxStreams(), cfg.maxStreamsPerIp());
         Players players = new Players();
         players.load(cfg.dataDir());
+        Timelapse timelapse = new Timelapse(cfg.dataDir(), cfg.timelapseMaxFrames());
 
         HttpServer server = HttpServer.create(new InetSocketAddress(cfg.bind(), cfg.port()), 1024);
         // Regular (platform) threads, not virtual ones. The JDK's built-in server does its
@@ -42,7 +43,7 @@ public final class Main {
             t.setDaemon(true);
             return t;
         }));
-        server.createContext("/api/", new Api(cfg, canvas, limiter, hub, players));
+        server.createContext("/api/", new Api(cfg, canvas, limiter, hub, players, timelapse));
         server.createContext("/", new StaticFiles("static"));
 
         ScheduledExecutorService tasks = Executors.newSingleThreadScheduledExecutor();
@@ -68,6 +69,10 @@ public final class Main {
             players.saveIfDirty(cfg.dataDir());
         });
         every(tasks, 60_000, limiter::cleanup);
+        if (cfg.timelapseMinutes() > 0) {
+            timelapse.capture(canvas); // a first frame right away
+            every(tasks, cfg.timelapseMinutes() * 60_000L, () -> timelapse.capture(canvas));
+        }
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try {

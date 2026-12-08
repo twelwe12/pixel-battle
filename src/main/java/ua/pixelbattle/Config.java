@@ -19,7 +19,9 @@ public record Config(
         int broadcastMs,
         int snapshotSeconds,
         int maxStreams,
-        int maxStreamsPerIp) {
+        int maxStreamsPerIp,
+        int timelapseMinutes,
+        int timelapseMaxFrames) {
 
     public static Config fromEnv() {
         int width = intEnv("CANVAS_WIDTH", 1000);
@@ -40,7 +42,9 @@ public record Config(
                 Math.max(16, intEnv("BROADCAST_MS", 100)),
                 Math.max(5, intEnv("SNAPSHOT_SECONDS", 30)),
                 Math.max(1, intEnv("MAX_STREAMS", 500)),
-                Math.max(1, intEnv("MAX_STREAMS_PER_IP", 20)));
+                Math.max(1, intEnv("MAX_STREAMS_PER_IP", 20)),
+                Math.max(0, intEnv("TIMELAPSE_MINUTES", 5)),
+                Math.max(10, intEnv("TIMELAPSE_MAX_FRAMES", 4000)));
     }
 
     private static String env(String name, String def) {

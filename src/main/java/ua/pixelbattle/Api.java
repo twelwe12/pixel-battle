@@ -21,6 +21,8 @@ import java.util.Map;
  * GET  /api/me          how many tokens your IP address has left, and its nickname
  * GET  /api/stats       people online and total pixels placed
  * GET  /api/stream      live stream of changes (Server-Sent Events)
+ * GET  /api/timelapse   times (unix seconds) of the saved canvas history: {"frames":[...]}
+ * GET  /api/timelapse/T the canvas as it was at time T, in the /api/canvas format
  */
 final class Api implements HttpHandler {
 
@@ -29,14 +31,16 @@ final class Api implements HttpHandler {
     private final RateLimiter limiter;
     private final StreamHub hub;
     private final Players players;
+    private final Timelapse timelapse;
     private final String infoJson;
 
-    Api(Config cfg, Canvas canvas, RateLimiter limiter, StreamHub hub, Players players) {
+    Api(Config cfg, Canvas canvas, RateLimiter limiter, StreamHub hub, Players players, Timelapse timelapse) {
         this.cfg = cfg;
         this.canvas = canvas;
         this.limiter = limiter;
         this.hub = hub;
         this.players = players;
+        this.timelapse = timelapse;
         StringBuilder palette = new StringBuilder();
         for (int i = 0; i < Palette.SIZE; i++) {
             palette.append(i == 0 ? "" : ",").append('"').append(Palette.HEX[i]).append('"');
@@ -61,6 +65,10 @@ final class Api implements HttpHandler {
             }
             String path = ex.getRequestURI().getPath();
             boolean get = method.equals("GET");
+            if (path.startsWith("/api/timelapse/")) {
+                requireGet(ex, get, () -> timelapseFrame(ex, path.substring("/api/timelapse/".length())));
+                return;
+            }
             switch (path) {
                 case "/api/info" -> requireGet(ex, get, () -> Http.json(ex, 200, infoJson));
                 case "/api/canvas" -> requireGet(ex, get, () -> canvasBytes(ex));
@@ -92,6 +100,7 @@ final class Api implements HttpHandler {
                 case "/api/me" -> requireGet(ex, get, () -> me(ex));
                 case "/api/stats" -> requireGet(ex, get, () -> Http.json(ex, 200,
                         "{\"online\":" + hub.online() + ",\"placed\":" + canvas.totalPlaced() + "}"));
+                case "/api/timelapse" -> requireGet(ex, get, () -> Http.json(ex, 200, timelapse.listJson()));
                 case "/api/stream" -> requireGet(ex, get, () -> hub.serve(ex, Http.clientIp(ex, cfg)));
                 default -> Http.error(ex, 404, "not_found", "Unknown endpoint, see GET /api/info");
             }
@@ -129,6 +138,24 @@ final class Api implements HttpHandler {
             Http.send(ex, 200, "application/octet-stream", canvas.gzipped());
         } else {
             Http.send(ex, 200, "application/octet-stream", canvas.copyPixels());
+        }
+    }
+
+    private void timelapseFrame(HttpExchange ex, String time) throws IOException {
+        byte[] gz = time.matches("\\d{1,12}") ? timelapse.frame(Long.parseLong(time)) : null;
+        if (gz == null) {
+            Http.error(ex, 404, "not_found", "No such frame, see GET /api/timelapse");
+            return;
+        }
+        var h = ex.getResponseHeaders();
+        h.set("Cache-Control", "public, max-age=31536000, immutable"); // a frame never changes
+        if (Http.acceptsGzip(ex)) {
+            h.set("Content-Encoding", "gzip");
+            Http.send(ex, 200, "application/octet-stream", gz);
+        } else {
+            try (var in = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(gz))) {
+                Http.send(ex, 200, "application/octet-stream", in.readAllBytes());
+            }
         }
     }
 

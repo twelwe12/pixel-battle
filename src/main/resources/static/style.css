@@ -127,7 +127,8 @@ button { font: inherit; color: inherit; }
 }
 .offline .dot { background: #898d90; }
 
-#soundBtn { margin-left: auto; }
+#timelapseBtn { margin-left: auto; }
+#timelapseBtn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 
 .ghost, .solid {
   border: 1px solid var(--line);
@@ -392,6 +393,63 @@ button { font: inherit; color: inherit; }
   text-align: right;
 }
 
+/* Timelapse player: takes the dock's place while the history plays */
+
+body.timelapse .dock,
+body.timelapse .board,
+body.timelapse .coords,
+body.timelapse #cursor { display: none; }
+body.timelapse #screen { cursor: grab; }
+
+.player {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  width: min(640px, calc(100vw - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 12px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 4px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 18px 50px rgba(8, 10, 22, 0.45);
+}
+.player[hidden] { display: none; }
+.tl-slider {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.tl-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tl-speed {
+  width: auto;
+  min-width: 42px;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tl-time {
+  flex: 1;
+  margin: 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tl-time b { color: var(--text); font-weight: 600; }
+.tl-live { padding: 7px 12px; font-size: 13px; white-space: nowrap; }
+
 /* Nickname dialog */
 
 .nick-form label { display: block; margin-bottom: 6px; font-weight: 500; }
@@ -473,6 +531,7 @@ pre {
   .online { display: none; }
   .logo { font-size: 18px; }
   .api td:first-child { white-space: normal; }
+  .player { left: 10px; right: 10px; bottom: 10px; width: auto; transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

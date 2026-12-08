@@ -10,6 +10,9 @@ Group=caddy
 # Certificates and Caddy's own state live here
 Environment=XDG_DATA_HOME=/var/lib/caddy
 Environment=XDG_CONFIG_HOME=/var/lib/caddy/config
+# Caddy is written in Go: keep its garbage collector tight on a small machine
+Environment=GOMEMLIMIT=60MiB
+MemoryMax=150M
 ExecStart=/usr/local/bin/caddy run --environ --config /etc/caddy/Caddyfile
 ExecReload=/usr/local/bin/caddy reload --config /etc/caddy/Caddyfile --force
 TimeoutStopSec=5s
